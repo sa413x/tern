@@ -188,6 +188,46 @@ fn a_chat_shows_nothing_of_the_inspector_while_its_setting_is_off() {
 }
 
 #[test]
+fn files_on_the_right_stands_beyond_the_inspector_and_stays_put() {
+	let dir = tempfile::tempdir().unwrap();
+	let (mut app, _) = chat(dir.path(), true);
+	app.session.settings.file_tree.side = crate::settings::FilesSide::Right;
+	app.session.settings.file_tree.open = true;
+	let boxes = |app: &mut Tern, at: f64| {
+		// The inspector takes its room once a frame fits the stage's size.
+		for frame in 0..3 {
+			let now = at + 500.0 * f64::from(frame);
+			app.render();
+			app.ui.update(now);
+			stencil_window::Doc::fit(app, now);
+		}
+		let rect = |app: &mut Tern, selector: &str| {
+			let node = app.ui.query_all(selector).unwrap()[0];
+			app.ui.rect(node).raw()
+		};
+		(rect(app, ".tn-stage"), rect(app, ".tn-inspector"), rect(app, ".ft"))
+	};
+	let (stage, inspector, files) = boxes(&mut app, 0.0);
+	assert!((stage.max().x - inspector.x).abs() < 0.5, "{stage:?}, {inspector:?}");
+	assert!((inspector.max().x - files.x).abs() < 0.5, "{inspector:?}, {files:?}");
+
+	crate::view::inspector_dock::toggle(&mut app);
+	let (stage, _, alone) = boxes(&mut app, 2000.0);
+	assert!((alone.x - files.x).abs() < 0.5, "Files moved: {files:?} → {alone:?}");
+	assert!((stage.max().x - alone.x).abs() < 0.5, "{stage:?}, {alone:?}");
+
+	// Hiding Files, the inspector travels out to the window's edge with it.
+	crate::view::inspector_dock::toggle(&mut app);
+	let (_, start, _) = boxes(&mut app, 4000.0);
+	crate::view::files::toggle(&mut app);
+	app.ui.update(5100.0);
+	let column = app.ui.query_all(".tn-inspector").unwrap()[0];
+	let mid = app.ui.rect(column).raw();
+	let (_, end, _) = boxes(&mut app, 6000.0);
+	assert!(start.x < mid.x && mid.x < end.x, "{start:?} → {mid:?} → {end:?}");
+}
+
+#[test]
 fn controls_follow_the_live_agent_not_a_stale_pane_or_turn() {
 	let dir = tempfile::tempdir().unwrap();
 	let (mut app, pane) = chat(dir.path(), true);

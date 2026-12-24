@@ -4,8 +4,11 @@
 //!
 //! The column (`.tn-inspector`) hangs just outside the stage (`left:100%`,
 //! the Files pane's mirror, `stage.css`) and the stage gives up its width
-//! as an inline `margin-right`, so it keeps the stage's top and bottom
-//! under every layout's bars and the panes' percentages lay out beside it.
+//! as an inline `margin-right` ([`super::stage::make_room`]), so it keeps
+//! the stage's top and bottom under every layout's bars and the panes'
+//! percentages lay out beside it. A Files pane on the right stands beyond
+//! it: the inspector stays beside its chat, and Files stays put as the
+//! inspector folds.
 //! The host stays empty for [`super::inspector::sync`] to fill; its resize
 //! edge is a sibling (`.tn-insp-grip`): dragged to change the width,
 //! double-clicked back to the default, ← and → while it has the keys.
@@ -30,7 +33,14 @@
 //! did not change. Folding never takes the keys from the grid; it gives
 //! them back when they were in the column.
 
-use stencil_ui::{EventKind, Key, NodeId, PointerButton, css::Property as P, ui};
+use stencil_kit::motion::{flip_spring, presented};
+use stencil_ui::{
+	EventKind, Key, NodeId, PointerButton,
+	anim::{AnimId, Fill},
+	css::Property as P,
+	gfx::Rect,
+	ui,
+};
 
 use super::{
 	Tern,
@@ -71,16 +81,18 @@ impl Grip {
 #[derive(Debug, Default)]
 pub struct Dock {
 	/// `.tn-inspector`, the host [`super::inspector::sync`] fills.
-	host:  NodeId,
+	host:   NodeId,
 	/// `.tn-insp-grip`, the resize edge beside it.
-	grip:  NodeId,
+	grip:   NodeId,
 	/// The stage's width without the column (px, as last laid out; 0 before
 	/// the first layout).
-	full:  f32,
+	full:   f32,
 	/// The room the column takes (px; 0 while folded) and the pane it shows.
-	shown: Option<(u64, u16)>,
+	shown:  Option<(u64, u16)>,
 	/// Active drag of the resize edge.
-	drag:  Option<Grip>,
+	drag:   Option<Grip>,
+	/// Its travel beside a Files pane sliding on the right ([`ride`]).
+	travel: Option<AnimId>,
 }
 
 impl Reaction for Dock {
@@ -173,6 +185,29 @@ pub fn room(app: &Tern) -> f32 {
 	app.insp_dock.shown.map_or(0.0, |(_, w)| f32::from(w))
 }
 
+/// Where the column shows (viewport px), a travel under way ([`ride`])
+/// ending there; `None` while folded.
+pub fn stand(app: &mut Tern) -> Option<Rect> {
+	app.insp_dock.shown?;
+	let host = app.insp_dock.host;
+	let shown = presented(&app.ui, host).map(|p| p.rect);
+	if let Some(anim) = app.insp_dock.travel.take() {
+		app.ui.anim_cancel(anim);
+	}
+	Some(shown.unwrap_or_else(|| app.ui.rect(host).raw()))
+}
+
+/// Has the column travel from where it stood (`from`, [`stand`]) into its
+/// place over `ms`, on the spring of the stage's panes beside it: a Files
+/// pane on the right took its room beyond the column or gave it back.
+pub fn ride(app: &mut Tern, from: Rect, ms: f64) {
+	let host = app.insp_dock.host;
+	let to = app.ui.rect(host).raw();
+	let spring = super::stage::glide_spring(ms);
+	app.insp_dock.travel =
+		flip_spring(&mut app.ui, host, from, to, spring, Fill::None).map(|(anim, _)| anim);
+}
+
 /// Whether keyboard focus is in the column or on its resize edge.
 pub fn has_focus(app: &Tern) -> bool {
 	let Dock { host, grip, .. } = app.insp_dock;
@@ -258,9 +293,7 @@ fn sync(app: &mut Tern) {
 	}
 }
 
-/// Gives the column its room beside the stage (`None`: folds it). A margin,
-/// not a custom property: a custom property changing on the stage restyles
-/// every element under it, a margin restyles the stage alone.
+/// Gives the column its room beside the stage (`None`: folds it).
 fn place(app: &mut Tern, want: Option<(u64, u16)>) {
 	let Dock { host, grip, .. } = app.insp_dock;
 	let was_room = app.insp_dock.shown.map(|(_, w)| w);
@@ -280,10 +313,7 @@ fn place(app: &mut Tern, want: Option<(u64, u16)>) {
 	}
 	app.insp_dock.shown = want;
 	if room != was_room {
-		let stage = app.stage.root();
-		app.ui
-			.style(stage)
-			.set(P::MarginRight, room.map_or(0.0, f32::from));
+		super::stage::make_room(app);
 		if let Some(w) = room {
 			app.ui.style(host).set(P::Width, f32::from(w));
 			app.ui.set_attr(grip, "aria-valuenow", u32::from(w));
