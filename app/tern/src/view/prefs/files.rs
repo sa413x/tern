@@ -141,20 +141,23 @@ fn language_servers(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefs
 /// Files pane: where it stands, what it lists and what a click does.
 fn opening(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 	let sec = section(doc, prefs, &stencil_i18n::tr!("prefs.files.files_pane"));
-	segmented(
-		doc,
-		prefs,
-		model,
-		sec,
-		&stencil_i18n::tr!("prefs.files.side"),
-		&stencil_i18n::tr!("prefs.files.side_hint"),
-		&[
-			(FilesSide::Left, &stencil_i18n::tr!("prefs.files.side_left")),
-			(FilesSide::Right, &stencil_i18n::tr!("prefs.files.side_right")),
-		],
-		|s| s.file_tree.side,
-		|s, v| s.file_tree.side = v,
-	);
+	// The phone's Files is a page of its own, with no side to stand on.
+	if !model.phone {
+		segmented(
+			doc,
+			prefs,
+			model,
+			sec,
+			&stencil_i18n::tr!("prefs.files.side"),
+			&stencil_i18n::tr!("prefs.files.side_hint"),
+			&[
+				(FilesSide::Left, &stencil_i18n::tr!("prefs.files.side_left")),
+				(FilesSide::Right, &stencil_i18n::tr!("prefs.files.side_right")),
+			],
+			|s| s.file_tree.side,
+			|s, v| s.file_tree.side = v,
+		);
+	}
 	switch(
 		doc,
 		prefs,
@@ -657,6 +660,38 @@ impl AutoSaveKind {
 			(Self::Focus, _) => AutoSave::OnFocusChange,
 			(Self::Delay, AutoSave::AfterDelay(ms)) => AutoSave::AfterDelay(ms),
 			(Self::Delay, _) => AutoSave::AfterDelay(settings::AUTO_SAVE_MS),
+		}
+	}
+}
+
+#[cfg(all(test, native))]
+mod tests {
+	use crate::{
+		session::Session,
+		settings::Settings,
+		view::{Tern, phone, prefs},
+	};
+
+	#[test]
+	fn the_panes_side_is_offered_only_where_the_pane_can_show() {
+		#[cfg(windows)]
+		stencil_platform::set_app_identity(<Tern as stencil_window::App>::identity());
+		for on_phone in [false, true] {
+			let session = Session::new(Settings::default(), std::env::temp_dir(), true);
+			let mut app = Tern::new(session);
+			if on_phone {
+				app.ui.set_viewport(390.0, 844.0, 3.0);
+				phone::Script::Phone(None)
+					.run(&mut app)
+					.expect("the phone shell");
+			}
+			prefs::open(&mut app, Some(prefs::Page::Files));
+			app.render();
+			let text = app.ui.text_content(app.prefs.kit.target(&app.ui));
+			let hidden_files = stencil_i18n::tr!("prefs.pages.show_hidden_files");
+			let side = stencil_i18n::tr!("prefs.files.side");
+			assert!(text.contains(hidden_files.as_ref()), "the page shows");
+			assert_eq!(text.contains(side.as_ref()), !on_phone, "on a phone: {on_phone}");
 		}
 	}
 }

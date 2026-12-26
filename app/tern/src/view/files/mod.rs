@@ -1192,16 +1192,21 @@ fn make_room(app: &mut Tern, Place { room, over, side }: Place) {
 	app.ui.toggle_class(html, "ft-right", right);
 }
 
-/// Stands a pane on the right beyond the Agent Inspector's `column` px
-/// ([`super::stage::make_room`]).
+/// Stands a pane on the right at the window's edge, the Agent Inspector's
+/// `column` px beyond the stage's ([`super::stage::make_room`]): past the
+/// column in its own room, over it while it floats.
 pub(in crate::view) fn stand_past(app: &mut Tern, column: f32) {
 	if !mounted(app) {
 		return;
 	}
 	let right = app.tree.place.is_some_and(|p| p.side == FilesSide::Right);
+	let column = if right { column } else { 0.0 };
+	// It hangs from the stage's right edge by its left side, floating by its
+	// right one (files.css): the margin on that side moves it.
 	app.ui
 		.style(app.tree.root)
-		.set(P::MarginLeft, if right { column } else { 0.0 });
+		.set(P::MarginLeft, column)
+		.set(P::MarginRight, -column);
 }
 
 /// Lets the bars' edges beside the pane ([`make_room`]) glide to a new

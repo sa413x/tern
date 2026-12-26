@@ -91,8 +91,9 @@ pub struct Dock {
 	shown:  Option<(u64, u16)>,
 	/// Active drag of the resize edge.
 	drag:   Option<Grip>,
-	/// Its travel beside a Files pane sliding on the right ([`ride`]).
-	travel: Option<AnimId>,
+	/// The travel of the column and its resize edge beside a Files pane
+	/// sliding on the right ([`ride`]).
+	travel: [Option<AnimId>; 2],
 }
 
 impl Reaction for Dock {
@@ -191,21 +192,29 @@ pub fn stand(app: &mut Tern) -> Option<Rect> {
 	app.insp_dock.shown?;
 	let host = app.insp_dock.host;
 	let shown = presented(&app.ui, host).map(|p| p.rect);
-	if let Some(anim) = app.insp_dock.travel.take() {
+	for anim in std::mem::take(&mut app.insp_dock.travel)
+		.into_iter()
+		.flatten()
+	{
 		app.ui.anim_cancel(anim);
 	}
 	Some(shown.unwrap_or_else(|| app.ui.rect(host).raw()))
 }
 
-/// Has the column travel from where it stood (`from`, [`stand`]) into its
-/// place over `ms`, on the spring of the stage's panes beside it: a Files
-/// pane on the right took its room beyond the column or gave it back.
+/// Has the column and its resize edge travel from where the column stood
+/// (`from`, [`stand`]) into their place over `ms`.
+///
+/// On the spring of the stage's panes beside them: a Files pane on the right
+/// took its room beyond the column or gave it back.
 pub fn ride(app: &mut Tern, from: Rect, ms: f64) {
-	let host = app.insp_dock.host;
-	let to = app.ui.rect(host).raw();
+	let Dock { host, grip, .. } = app.insp_dock;
+	let dx = from.x - app.ui.rect(host).raw().x;
 	let spring = super::stage::glide_spring(ms);
-	app.insp_dock.travel =
-		flip_spring(&mut app.ui, host, from, to, spring, Fill::None).map(|(anim, _)| anim);
+	app.insp_dock.travel = [host, grip].map(|node| {
+		let to = app.ui.rect(node).raw();
+		flip_spring(&mut app.ui, node, to.translate(dx, 0.0), to, spring, Fill::None)
+			.map(|(anim, _)| anim)
+	});
 }
 
 /// Whether keyboard focus is in the column or on its resize edge.
